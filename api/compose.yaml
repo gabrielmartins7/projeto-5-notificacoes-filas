@@ -1,0 +1,35 @@
+# O que o serviço de notificações precisa no desenvolvimento.
+# O Spring Boot lê este arquivo ao subir, liga o RabbitMQ e o para quando você desliga com Ctrl+C.
+# Se você o ligar antes, com "docker compose up -d", o Spring usa o que já está ligado e NÃO o para no final.
+
+# Sem isto, o Compose usaria o nome da pasta, "api", que é o mesmo do projeto 3: os dois virariam um projeto só, e
+# um "docker compose down" aqui mexeria na rede do MySQL de lá.
+name: notificacoes
+
+services:
+  rabbitmq:
+    # "-management" = vem com o painel web. Versão fixa: "latest" mudaria sozinha.
+    image: rabbitmq:4.4-management
+    # O RabbitMQ guarda os dados numa pasta com o nome da máquina. Sem um nome fixo, cada container novo
+    # sortearia outro nome, e as mensagens antigas "sumiriam", mesmo com o volume.
+    hostname: rabbitmq
+    environment:
+      # Senha fictícia: só vale neste container da sua máquina.
+      RABBITMQ_DEFAULT_USER: notificacoes
+      RABBITMQ_DEFAULT_PASS: notificacoes
+    ports:
+      # 127.0.0.1 = só a sua máquina acessa.
+      - "127.0.0.1:5672:5672"   # AMQP: por aqui os programas enviam e recebem
+      - "127.0.0.1:15672:15672" # painel web: http://localhost:15672
+    volumes:
+      # As mensagens sobrevivem quando o container é recriado. Para começar do zero: docker compose down -v
+      - dados-rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      # "O RabbitMQ terminou de subir e aceita conexões?"
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+volumes:
+  dados-rabbitmq:
