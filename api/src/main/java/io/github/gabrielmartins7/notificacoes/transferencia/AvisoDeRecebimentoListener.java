@@ -39,8 +39,8 @@ class AvisoDeRecebimentoListener {
 	 */
 	@RabbitListener(queues = FilaConfig.FILA)
 	public void aoReceber(TransferenciaFeitaEvent evento) {
-		LOG.info("Transferência {} recebida da fila: R$ {} para o usuário {}", evento.transferenciaId(),
-				evento.valor(), evento.recebedorId());
+		// Só o id. O log é copiado, guardado por meses e lido por muita gente: não é lugar de valor nem de pessoa.
+		LOG.info("Transferência {} recebida da fila", evento.transferenciaId());
 		if (avisoService.avisarUmaVez(evento.eventoId(), evento.transferenciaId())) {
 			LOG.info("Aviso da transferência {} enviado", evento.transferenciaId());
 		}

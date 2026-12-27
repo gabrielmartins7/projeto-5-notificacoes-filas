@@ -118,7 +118,7 @@ class IdempotenciaTest {
 	}
 
 	private static TransferenciaFeitaEvent evento(UUID eventoId, long transferenciaId) {
-		return new TransferenciaFeitaEvent(eventoId, transferenciaId, 3L, new BigDecimal("30.00"),
+		return new TransferenciaFeitaEvent(1, eventoId, transferenciaId, 3L, new BigDecimal("30.00"),
 				Instant.parse("2026-12-27T12:00:00Z"));
 	}
 

@@ -94,7 +94,7 @@ class FilaTest {
 	}
 
 	private void publicar(String routingKey, long transferenciaId) {
-		rabbitTemplate.convertAndSend(FilaConfig.EXCHANGE, routingKey, new TransferenciaFeitaEvent(UUID.randomUUID(),
+		rabbitTemplate.convertAndSend(FilaConfig.EXCHANGE, routingKey, new TransferenciaFeitaEvent(1, UUID.randomUUID(),
 				transferenciaId, 3L, new BigDecimal("30.00"), Instant.parse("2026-12-26T12:00:00Z")));
 	}
 

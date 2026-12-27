@@ -28,6 +28,14 @@ A primeira já vale: a carteira guarda o evento no banco dela e só o marca como
 | `....espera-30s`, `....espera-300s`, `....espera-1800s` | salas de espera: a mensagem vence e volta sozinha à principal |
 | `....erros` | o que precisa de alguém olhando |
 
+### O contrato do evento
+
+Quem define o formato é a carteira, com um [exemplo oficial](https://github.com/gabrielmartins7/projeto-4-carteira-digital/blob/main/exemplos/eventos/transferencia-feita-v1.json). Os testes daqui leem uma cópia dele. Campo desconhecido é ignorado, mensagem sem `versao` vale como 1, e versão desconhecida vai para a fila de erros.
+
+### O rastreio
+
+Cada linha do log traz, entre colchetes, o número do pedido HTTP que começou tudo, na carteira. Ele vem no `correlation_id` da mensagem e acompanha as esperas e a fila de erros. O log não tem valor nem dados de pessoas, só o id da transferência.
+
 Limites conhecidos:
 
 - Se o serviço cair depois de avisar e antes de anotar no banco, o aviso sai de novo. O serviço externo não aceita uma chave de idempotência, então dá para diminuir esse intervalo, não eliminá-lo.

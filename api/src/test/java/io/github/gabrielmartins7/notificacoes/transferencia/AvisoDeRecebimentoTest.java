@@ -146,7 +146,7 @@ class AvisoDeRecebimentoTest {
 
 	private void publicar(long transferenciaId) {
 		rabbitTemplate.convertAndSend(FilaConfig.EXCHANGE, FilaConfig.TRANSFERENCIA_FEITA, new TransferenciaFeitaEvent(
-				UUID.randomUUID(), transferenciaId, 3L, new BigDecimal("30.00"), Instant.parse("2026-12-26T12:00:00Z")));
+				1, UUID.randomUUID(), transferenciaId, 3L, new BigDecimal("30.00"), Instant.parse("2026-12-26T12:00:00Z")));
 	}
 
 	private static void esperarNoLog(CapturedOutput log, String texto) {
