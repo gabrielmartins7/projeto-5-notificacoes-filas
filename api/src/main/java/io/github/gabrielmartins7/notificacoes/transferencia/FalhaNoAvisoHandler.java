@@ -5,6 +5,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import io.github.gabrielmartins7.notificacoes.aviso.AvisoEmAndamentoException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,6 +17,8 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.retry.MessageRecoverer;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 
@@ -24,7 +27,7 @@ import org.springframework.web.client.RestClientException;
  * quando nem consegue ler o JSON.
  * <pre>
  * falhou por quê?
- *   PASSAGEIRO  serviço fora, lento, 504     espera 30 s, depois 5 min, depois 30 min; se ainda falhar, fila de erros
+ *   PASSAGEIRO  serviço ou banco fora, 504   espera 30 s, depois 5 min, depois 30 min; se ainda falhar, fila de erros
  *   DEFINITIVO  JSON quebrado, pedido recusado   fila de erros na hora: tentar de novo daria o mesmo resultado
  * </pre>
  *
@@ -57,9 +60,9 @@ class FalhaNoAvisoHandler implements MessageRecoverer {
 	/** Se este método termina sem erro, o Spring dá o ack na original. Por isso a cópia tem que estar guardada antes. */
 	@Override
 	public void recover(Message original, Throwable erro) {
-		RestClientException falhaNaChamada = falhaNaChamada(erro);
-		boolean passageira = falhaNaChamada != null;
-		Throwable causa = passageira ? falhaNaChamada : causaRaiz(erro);
+		Throwable falhaPassageira = falhaPassageira(erro);
+		boolean passageira = falhaPassageira != null;
+		Throwable causa = passageira ? falhaPassageira : causaRaiz(erro);
 		int rodada = rodada(original);
 		boolean esperar = passageira && rodada < filaProperties.esperas().size();
 		String destino = esperar ? FilaConfig.filaDeEspera(filaProperties.esperas().get(rodada)) : FilaConfig.ERROS;
@@ -76,19 +79,27 @@ class FalhaNoAvisoHandler implements MessageRecoverer {
 	}
 
 	/**
-	 * Procura, dentro do erro, a falha da chamada ao serviço externo. Só ela é passageira: um defeito nosso (um
-	 * NullPointerException) não se cura esperando. Devolve {@code null} se o erro não veio da chamada.
+	 * Procura, dentro do erro, uma falha que o tempo cura. Devolve {@code null} se não achar: um defeito nosso (um
+	 * NullPointerException) não se cura esperando.
+	 * <pre>
+	 * RestClientException                  o serviço externo falhou
+	 * AvisoEmAndamentoException            outra cópia desta mensagem está sendo tratada agora
+	 * DataAccessResourceFailureException   sem conexão com o banco
+	 * TransientDataAccessException         o banco demorou demais ou desfez por disputa
+	 * </pre>
+	 * Um SQL escrito errado é outra exceção (BadSqlGrammarException), e vai direto para a fila de erros.
 	 *
-	 * <p>Ela também é o melhor motivo para guardar, porque diz qual endereço falhou. Exemplo com o serviço desligado:
+	 * <p>Ela também é o melhor motivo para guardar. Exemplo com o serviço externo desligado:
 	 * <pre>
 	 * esta          ResourceAccessException: I/O error on POST request for "https://..."
 	 * a causa raiz  ClosedChannelException: null
 	 * </pre>
 	 */
-	private static RestClientException falhaNaChamada(Throwable erro) {
+	private static Throwable falhaPassageira(Throwable erro) {
 		for (Throwable e = erro; e != null; e = e.getCause()) {
-			if (e instanceof RestClientException falha) {
-				return falha;
+			if (e instanceof RestClientException || e instanceof AvisoEmAndamentoException
+					|| e instanceof DataAccessResourceFailureException || e instanceof TransientDataAccessException) {
+				return e;
 			}
 		}
 		return null;

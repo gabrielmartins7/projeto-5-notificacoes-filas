@@ -1,6 +1,7 @@
 # O que o serviço de notificações precisa no desenvolvimento.
-# O Spring Boot lê este arquivo ao subir, liga o RabbitMQ e o para quando você desliga com Ctrl+C.
-# Se você o ligar antes, com "docker compose up -d", o Spring usa o que já está ligado e NÃO o para no final.
+# O Spring Boot lê este arquivo ao subir, liga o RabbitMQ e o PostgreSQL, e os para quando você desliga com Ctrl+C.
+# Se você os ligar antes, com "docker compose up -d", o Spring usa o que já está ligado e NÃO para nada no final.
+# ATENÇÃO: com UM deles já ligado, o Spring não liga o outro. Na dúvida, rode "docker compose up -d" antes.
 
 # Sem isto, o Compose usaria o nome da pasta, "api", que é o mesmo do projeto 3: os dois virariam um projeto só, e
 # um "docker compose down" aqui mexeria na rede do MySQL de lá.
@@ -31,5 +32,26 @@ services:
       timeout: 10s
       retries: 20
 
+  # O banco DESTE serviço. A carteira tem o dela, na 5433, e nenhum lê o do outro: se lesse, mudar uma tabela lá
+  # quebraria o serviço aqui.
+  postgres:
+    image: postgres:18
+    environment:
+      # Senha fictícia: só vale neste container da sua máquina.
+      POSTGRES_DB: notificacoes
+      POSTGRES_USER: notificacoes
+      POSTGRES_PASSWORD: notificacoes
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - dados-postgres:/var/lib/postgresql
+    healthcheck:
+      # -h 127.0.0.1 força TCP. Sem isso, ele diria "pronto" cedo demais, ainda na preparação.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U notificacoes -d notificacoes"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   dados-rabbitmq:
+  dados-postgres:

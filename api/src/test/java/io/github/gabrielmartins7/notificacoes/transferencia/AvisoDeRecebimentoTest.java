@@ -29,7 +29,7 @@ import static org.hamcrest.Matchers.is;
 
 /** Da fila até o serviço externo, que falha, demora e volta. As esperas são encurtadas aqui. */
 @SpringBootTest(properties = { "notificacoes.aviso.espera=20ms", "notificacoes.aviso.sorteio=0ms",
-		"notificacoes.aviso.tempo-para-responder=60s" }) // para o aviso "preso" não virar tempo esgotado
+		"notificacoes.fila.esperas=1s", "notificacoes.aviso.tempo-para-responder=60s" }) // para o aviso "preso" não virar tempo esgotado
 @Import(TestcontainersConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
 class AvisoDeRecebimentoTest {
@@ -116,11 +116,12 @@ class AvisoDeRecebimentoTest {
 	}
 
 	/**
-	 * Cenário: a conexão com o RabbitMQ cai DEPOIS de avisar e ANTES do ack. É o que acontece se o serviço morrer.
-	 * Esperado: a mensagem não se perde, e volta. O preço aparece aqui: a pessoa é avisada duas vezes.
+	 * Cenário: a conexão com o RabbitMQ cai enquanto o aviso está saindo, e o ack nunca chega. O RabbitMQ entrega a
+	 * mensagem de novo. Esperado: a segunda percebe que há um aviso em andamento, espera, e no fim é ignorada. A pessoa
+	 * recebe um aviso só. (Até a etapa 5, eram dois.)
 	 */
 	@Test
-	void quedaAntesDoAckEntregaDeNovo() throws Exception {
+	void quedaAntesDoAckNaoAvisaDeNovo(CapturedOutput log) throws Exception {
 		CountDownLatch chegou = new CountDownLatch(1);
 		CountDownLatch liberar = new CountDownLatch(1);
 		avisadorFalso.responder(chamada -> {
@@ -137,8 +138,10 @@ class AvisoDeRecebimentoTest {
 			.isZero();
 
 		// O primeiro só é solto DEPOIS da segunda entrega. Se soltasse antes, ele poderia dar o ack antes da queda.
-		await().atMost(Duration.ofSeconds(25)).untilAtomic(avisadorFalso.chamadas, is(2));
+		await().atMost(Duration.ofSeconds(25)).untilAsserted(() -> assertThat(log).contains(".espera-1s"));
 		liberar.countDown();
+		esperarNoLog(log, "Transferência 5 já tinha sido avisada");
+		assertThat(avisadorFalso.chamadas).hasValue(1);
 	}
 
 	private void publicar(long transferenciaId) {

@@ -1,6 +1,6 @@
 package io.github.gabrielmartins7.notificacoes.transferencia;
 
-import io.github.gabrielmartins7.notificacoes.aviso.AvisoClient;
+import io.github.gabrielmartins7.notificacoes.aviso.AvisoService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -17,10 +17,10 @@ class AvisoDeRecebimentoListener {
 
 	private static final Logger LOG = LoggerFactory.getLogger(AvisoDeRecebimentoListener.class);
 
-	private final AvisoClient avisoClient;
+	private final AvisoService avisoService;
 
-	AvisoDeRecebimentoListener(AvisoClient avisoClient) {
-		this.avisoClient = avisoClient;
+	AvisoDeRecebimentoListener(AvisoService avisoService) {
+		this.avisoService = avisoService;
 	}
 
 	/**
@@ -31,8 +31,8 @@ class AvisoDeRecebimentoListener {
 	 * o método termina               o Spring manda o ack, e só aí ela é apagada
 	 * o serviço cai no meio          o ack nunca chega, e ela VOLTA para a fila
 	 * </pre>
-	 * Por isso a queda não perde nada. O preço: se ele cair depois de avisar e antes do ack, a mensagem vem de novo,
-	 * e a pessoa é avisada duas vezes. É a entrega "pelo menos uma vez", e a etapa 6 cuida disso.
+	 * Por isso a queda não perde nada. O preço: a mesma mensagem pode chegar mais de uma vez. É a entrega "pelo menos
+	 * uma vez". Quem impede o segundo aviso é o {@link AvisoService}, que lembra dos eventos já avisados.
 	 *
 	 * <p><b>Sem try/catch, de propósito:</b> se o aviso falhar, a exceção sobe, e o {@link FalhaNoAvisoHandler} decide
 	 * entre esperar e a fila de erros. Engolir a exceção aqui daria o ack e perderia o aviso.
@@ -41,8 +41,12 @@ class AvisoDeRecebimentoListener {
 	public void aoReceber(TransferenciaFeitaEvent evento) {
 		LOG.info("Transferência {} recebida da fila: R$ {} para o usuário {}", evento.transferenciaId(),
 				evento.valor(), evento.recebedorId());
-		avisoClient.avisar();
-		LOG.info("Aviso da transferência {} enviado", evento.transferenciaId());
+		if (avisoService.avisarUmaVez(evento.eventoId(), evento.transferenciaId())) {
+			LOG.info("Aviso da transferência {} enviado", evento.transferenciaId());
+		}
+		else { // termina sem erro: o ack sai, e a cópia é apagada da fila
+			LOG.info("Transferência {} já tinha sido avisada. Mensagem repetida ignorada", evento.transferenciaId());
+		}
 	}
 
 }

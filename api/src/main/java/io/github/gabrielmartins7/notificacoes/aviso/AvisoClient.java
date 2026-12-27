@@ -13,7 +13,7 @@ import org.springframework.web.client.RestClient;
  * </pre>
  */
 @Component
-public class AvisoClient {
+class AvisoClient {
 
 	private final RestClient avisoRestClient;
 
