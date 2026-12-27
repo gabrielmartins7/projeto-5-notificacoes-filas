@@ -25,7 +25,7 @@ import org.springframework.context.annotation.Configuration;
  *                                                                  └── FILAS DE ESPERA (30 s, 5 min, 30 min)
  *                                                                                     │ falhou depois de todas
  *                                                                                     v
- *                                                                              FILA DE ERROS
+ *                                                                              FILA DE ERROS ──> tabela falha
  * </pre>
  *
  * <p>Como nos Correios: quem envia não escolhe a caixa de correio, só escreve o endereço (routing key). O
@@ -34,16 +34,16 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 @EnableConfigurationProperties(FilaProperties.class)
-class FilaConfig {
+public class FilaConfig {
 
-	static final String EXCHANGE = "carteira.eventos";
+	public static final String EXCHANGE = "carteira.eventos";
 
-	static final String FILA = "notificacoes.transferencia-feita";
+	public static final String FILA = "notificacoes.transferencia-feita";
 
-	/** Ninguém consome esta fila: as mensagens ficam guardadas até alguém olhar. */
-	static final String ERROS = FILA + ".erros";
+	/** Daqui, o FalhaListener leva as mensagens para a tabela {@code falha}, onde dá para consultar. */
+	public static final String ERROS = FILA + ".erros";
 
-	static final String TRANSFERENCIA_FEITA = "transferencia.feita";
+	public static final String TRANSFERENCIA_FEITA = "transferencia.feita";
 
 	/**
 	 * "Topic" permite curingas na regra. Exemplo: um serviço de auditoria poderia ligar a fila dele a
@@ -105,7 +105,7 @@ class FilaConfig {
 			.toList());
 	}
 
-	/** A "fila de erros", ou DLQ (dead letter queue). A mensagem não vence: só sai quando alguém resolver. */
+	/** A "fila de erros", ou DLQ (dead letter queue). A mensagem não vence: espera até ser gravada no banco. */
 	@Bean
 	Queue errosFila() {
 		return QueueBuilder.durable(ERROS).quorum().build();

@@ -25,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 /** O que a carteira manda, este serviço entende? As mensagens vão como texto, como as dela, e não como objeto Java. */
-@SpringBootTest(properties = { "notificacoes.fila.esperas=1s", "notificacoes.aviso.espera=20ms",
+@SpringBootTest(properties = { "notificacoes.falha.ligado=false", // o teste lê a fila de erros direto
+		"notificacoes.fila.esperas=1s", "notificacoes.aviso.espera=20ms",
 		"notificacoes.aviso.sorteio=0ms" })
 @Import(TestcontainersConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)

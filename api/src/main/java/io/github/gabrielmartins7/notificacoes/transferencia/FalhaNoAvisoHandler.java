@@ -1,21 +1,16 @@
 package io.github.gabrielmartins7.notificacoes.transferencia;
 
 import java.time.Clock;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.UUID;
 
 import io.github.gabrielmartins7.notificacoes.aviso.AvisoEmAndamentoException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.ImmediateRequeueAmqpException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.core.MessageDeliveryMode;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.retry.MessageRecoverer;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.TransientDataAccessException;
@@ -34,25 +29,28 @@ import org.springframework.web.client.RestClientException;
  * <p>Nos dois casos a mensagem ORIGINAL sai da fila principal, e as outras continuam andando.
  */
 @Component
-class FalhaNoAvisoHandler implements MessageRecoverer {
+public class FalhaNoAvisoHandler implements MessageRecoverer {
 
 	private static final Logger LOG = LoggerFactory.getLogger(FalhaNoAvisoHandler.class);
 
 	/** Em qual espera a mensagem já esteve: 1, 2, 3. Vai num header, como um carimbo no envelope. */
-	static final String RODADA = "notificacoes-rodada";
+	public static final String RODADA = "notificacoes-rodada";
 
-	static final String MOTIVO = "notificacoes-motivo";
+	public static final String MOTIVO = "notificacoes-motivo";
 
-	static final String FALHOU_EM = "notificacoes-falhou-em";
+	public static final String FALHOU_EM = "notificacoes-falhou-em";
 
-	private final RabbitTemplate rabbitTemplate;
+	/** O número da falha, só no que vai para a fila de erros. Se a cópia for repetida, o banco percebe por ele. */
+	public static final String FALHA_ID = "notificacoes-falha-id";
+
+	private final FilaClient filaClient;
 
 	private final FilaProperties filaProperties;
 
 	private final Clock clock;
 
-	FalhaNoAvisoHandler(RabbitTemplate rabbitTemplate, FilaProperties filaProperties, Clock clock) {
-		this.rabbitTemplate = rabbitTemplate;
+	FalhaNoAvisoHandler(FilaClient filaClient, FilaProperties filaProperties, Clock clock) {
+		this.filaClient = filaClient;
 		this.filaProperties = filaProperties;
 		this.clock = clock;
 	}
@@ -60,6 +58,10 @@ class FalhaNoAvisoHandler implements MessageRecoverer {
 	/** Se este método termina sem erro, o Spring dá o ack na original. Por isso a cópia tem que estar guardada antes. */
 	@Override
 	public void recover(Message original, Throwable erro) {
+		if (FilaConfig.ERROS.equals(original.getMessageProperties().getConsumerQueue())) {
+			// O FalhaListener foi interrompido, porque o serviço está desligando. Ela já está no lugar certo: só devolver.
+			throw new ImmediateRequeueAmqpException("a falha ainda não foi gravada no banco", erro);
+		}
 		Throwable falhaPassageira = falhaPassageira(erro);
 		boolean passageira = falhaPassageira != null;
 		Throwable causa = passageira ? falhaPassageira : causaRaiz(erro);
@@ -73,6 +75,9 @@ class FalhaNoAvisoHandler implements MessageRecoverer {
 			.setHeader(MOTIVO, resumo(causa))
 			.setHeader(FALHOU_EM, clock.instant().toString())
 			.build();
+		if (!esperar) {
+			copia.getMessageProperties().setHeader(FALHA_ID, UUID.randomUUID().toString());
+		}
 		guardar(copia, destino);
 		LOG.warn("Mensagem {} foi para {}. Motivo: {}", original.getMessageProperties().getMessageId(), destino,
 				resumo(causa));
@@ -113,7 +118,7 @@ class FalhaNoAvisoHandler implements MessageRecoverer {
 	 * nossa, e o consumidor para de pegar outras, o que é bom: elas teriam o mesmo problema.
 	 */
 	private void guardar(Message copia, String fila) {
-		for (int tentativa = 1; !guardou(copia, fila); tentativa++) {
+		for (int tentativa = 1; !filaClient.enviar(copia, fila); tentativa++) {
 			if (tentativa == 1) {
 				LOG.error("Não consegui guardar a mensagem em {}. Vou insistir a cada {}", fila, filaProperties.pausa());
 			}
@@ -124,26 +129,6 @@ class FalhaNoAvisoHandler implements MessageRecoverer {
 				Thread.currentThread().interrupt();
 				throw new ImmediateRequeueAmqpException("desligando sem guardar a mensagem", desligando); // volta à fila
 			}
-		}
-	}
-
-	/** Os mesmos dois "sim" do publicador da carteira: o RabbitMQ guardou, e a fila existe. */
-	private boolean guardou(Message copia, String fila) {
-		CorrelationData etiqueta = new CorrelationData();
-		try {
-			// Exchange "" (vazio) = direto para a fila com este nome, sem passar por regra nenhuma.
-			rabbitTemplate.send("", fila, copia, etiqueta);
-			boolean ack = etiqueta.getFuture()
-				.get(filaProperties.tempoParaConfirmar().toMillis(), TimeUnit.MILLISECONDS)
-				.ack();
-			return ack && etiqueta.getReturned() == null;
-		}
-		catch (AmqpException | ExecutionException | TimeoutException semResposta) {
-			return false;
-		}
-		catch (InterruptedException desligando) {
-			Thread.currentThread().interrupt();
-			return false;
 		}
 	}
 

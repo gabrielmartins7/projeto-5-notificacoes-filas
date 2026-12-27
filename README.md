@@ -10,7 +10,7 @@ Serviço que avisa quem recebeu uma transferência da [carteira digital](https:/
 2. A mesma mensagem entregue duas vezes não gera dois avisos.
 3. Uma mensagem com defeito não trava as outras, e dá para reprocessá-la depois.
 
-A primeira já vale: a carteira guarda o evento no banco dela e só o marca como enviado quando o RabbitMQ confirma. A segunda também: este serviço lembra, no banco dele, os eventos que já avisou. Da terceira, falta reprocessar.
+A primeira já vale: a carteira guarda o evento no banco dela e só o marca como enviado quando o RabbitMQ confirma. A segunda também: este serviço lembra, no banco dele, os eventos que já avisou. A terceira também: a falha fica guardada, e o administrador a reprocessa pela API.
 
 ## Como funciona
 
@@ -26,7 +26,19 @@ A primeira já vale: a carteira guarda o evento no banco dela e só o marca como
 |---|---|
 | `notificacoes.transferencia-feita` | a principal |
 | `....espera-30s`, `....espera-300s`, `....espera-1800s` | salas de espera: a mensagem vence e volta sozinha à principal |
-| `....erros` | o que precisa de alguém olhando |
+| `....erros` | passagem: daqui a mensagem vai para a tabela `falha`, e espera na fila se o banco estiver fora |
+
+### As falhas
+
+Quem tem o papel `ADMIN` na carteira consulta e reprocessa. O login é o de lá: este serviço só confere o token, com a chave pública dela, e não guarda usuário nem senha.
+
+| Chamada | Resposta |
+|---|---|
+| `GET /falhas?situacao=PENDENTE&tamanho=20&antesDe=57` | `200` com as mais novas primeiro e o `proximo`, para usar em `antesDe`; `400` |
+| `GET /falhas/{id}` | `200` com o conteúdo da mensagem; `404` |
+| `POST /falhas/{id}/reprocessar` | `202`: a mensagem voltou para a fila; `404`; `409` se já foi reprocessada; `503` se a fila não confirmou |
+
+Sem token, `401`; sem o papel, `403`. Reprocessar algo já avisado não avisa de novo. O que continua com defeito volta como outra falha.
 
 ### O contrato do evento
 
@@ -40,7 +52,8 @@ Limites conhecidos:
 
 - Se o serviço cair depois de avisar e antes de anotar no banco, o aviso sai de novo. O serviço externo não aceita uma chave de idempotência, então dá para diminuir esse intervalo, não eliminá-lo.
 - Uma mensagem que derrube o serviço 20 vezes seguidas é apagada pelo RabbitMQ.
-- A tabela `aviso` só cresce: ainda não há limpeza dos registros antigos.
+- As tabelas `aviso` e `falha` só crescem: ainda não há limpeza dos registros antigos.
+- As falhas são reprocessadas uma por uma, e não há como descartar a que não tem conserto.
 
 ## Como rodar
 
@@ -52,6 +65,7 @@ docker compose up -d       # RabbitMQ e PostgreSQL
 ./mvnw spring-boot:run      # no Windows: .\mvnw.cmd spring-boot:run
 ```
 
+- API das falhas: http://localhost:8081/falhas, com a [carteira](https://github.com/gabrielmartins7/projeto-4-carteira-digital) ligada na 8080
 - Saúde do serviço: http://localhost:8081/actuator/health
 - Painel do RabbitMQ: http://localhost:15672 (usuário e senha `notificacoes`, só nesta máquina)
 

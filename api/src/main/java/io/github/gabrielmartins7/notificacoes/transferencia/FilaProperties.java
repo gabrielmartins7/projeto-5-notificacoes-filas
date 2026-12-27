@@ -7,5 +7,5 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** As linhas {@code notificacoes.fila.*} do application.properties. */
 @ConfigurationProperties("notificacoes.fila")
-record FilaProperties(List<Duration> esperas, Duration tempoParaConfirmar, Duration pausa) {
+public record FilaProperties(List<Duration> esperas, Duration tempoParaConfirmar, Duration pausa) {
 }
