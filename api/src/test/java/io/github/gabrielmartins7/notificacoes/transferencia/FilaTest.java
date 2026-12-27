@@ -29,7 +29,7 @@ import static org.awaitility.Awaitility.await;
  * <p>A entrega acontece em outra thread, um pouco depois do envio. Por isso os testes usam {@code await()}: "confira
  * várias vezes, por até 15 segundos". Um {@code Thread.sleep} fixo seria lento ou falharia de vez em quando.
  */
-@SpringBootTest
+@SpringBootTest(properties = "spring.rabbitmq.listener.simple.concurrency=1") // um só, para a ordem ser garantida
 @Import(TestcontainersConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class) // deixa o teste ler o que foi escrito no log
 class FilaTest {

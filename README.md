@@ -10,7 +10,16 @@ Serviço que avisa quem recebeu uma transferência da [carteira digital](https:/
 2. A mesma mensagem entregue duas vezes não gera dois avisos.
 3. Uma mensagem com defeito não trava as outras, e dá para reprocessá-la depois.
 
-Nenhuma está pronta ainda.
+A primeira já vale: a carteira guarda o evento no banco dela e só o marca como enviado quando o RabbitMQ confirma. As outras duas estão em construção.
+
+## Como funciona
+
+1. A carteira publica `transferencia.feita` no exchange `carteira.eventos`.
+2. A mensagem espera na fila `notificacoes.transferencia-feita` até ser tratada, mesmo com este serviço desligado.
+3. Quatro consumidores chamam o [serviço de avisos do desafio do PicPay](https://util.devi.tools/api/v1/notify), que falha de propósito: até 4 tentativas, com espera crescente.
+4. Só depois disso a mensagem sai da fila. Se o serviço cair no meio, ela volta.
+
+Limites conhecidos: depois da quarta falha, o aviso é descartado; e uma queda entre avisar e confirmar gera um aviso repetido.
 
 ## Como rodar
 
