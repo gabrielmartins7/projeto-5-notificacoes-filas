@@ -2,7 +2,7 @@
 
 Serviço que avisa quem recebeu uma transferência da [carteira digital](https://github.com/gabrielmartins7/projeto-4-carteira-digital), sem perder avisos quando algo cai. Projeto de estudo, em construção, com dados fictícios.
 
-**Stack:** Java 25, Spring Boot 4, RabbitMQ 4, PostgreSQL 18 e Testcontainers. Depois entram Kafka e Angular.
+**Stack:** Java 25, Spring Boot 4, RabbitMQ 4, PostgreSQL 18, Testcontainers e Angular 22. Depois entra o Kafka.
 
 ## O que o serviço precisa garantir
 
@@ -10,7 +10,7 @@ Serviço que avisa quem recebeu uma transferência da [carteira digital](https:/
 2. A mesma mensagem entregue duas vezes não gera dois avisos.
 3. Uma mensagem com defeito não trava as outras, e dá para reprocessá-la depois.
 
-A primeira já vale: a carteira guarda o evento no banco dela e só o marca como enviado quando o RabbitMQ confirma. A segunda também: este serviço lembra, no banco dele, os eventos que já avisou. A terceira também: a falha fica guardada, e o administrador a reprocessa pela API.
+A primeira já vale: a carteira guarda o evento no banco dela e só o marca como enviado quando o RabbitMQ confirma. A segunda também: este serviço lembra, no banco dele, os eventos que já avisou. A terceira também: a falha fica guardada, e o administrador a reprocessa pelo painel.
 
 ## Como funciona
 
@@ -40,6 +40,14 @@ Quem tem o papel `ADMIN` na carteira consulta e reprocessa. O login é o de lá:
 
 Sem token, `401`; sem o papel, `403`. Reprocessar algo já avisado não avisa de novo. O que continua com defeito volta como outra falha.
 
+### O painel
+
+A pasta `painel/` tem a tela dessas falhas: entrar, listar, ver a mensagem e reprocessar.
+
+- O navegador só fala com o endereço do painel, e o servidor de desenvolvimento repassa para a carteira e para esta API. Por isso nenhuma das duas precisa liberar CORS.
+- O token fica só na memória da aba, longe do `localStorage`, que qualquer script da página consegue ler. O preço: recarregar a página pede login de novo.
+- Quem protege os dados é a API. O painel só esconde o que não adiantaria mostrar.
+
 ### O contrato do evento
 
 Quem define o formato é a carteira, com um [exemplo oficial](https://github.com/gabrielmartins7/projeto-4-carteira-digital/blob/main/exemplos/eventos/transferencia-feita-v1.json). Os testes daqui leem uma cópia dele. Campo desconhecido é ignorado, mensagem sem `versao` vale como 1, e versão desconhecida vai para a fila de erros.
@@ -54,6 +62,7 @@ Limites conhecidos:
 - Uma mensagem que derrube o serviço 20 vezes seguidas é apagada pelo RabbitMQ.
 - As tabelas `aviso` e `falha` só crescem: ainda não há limpeza dos registros antigos.
 - As falhas são reprocessadas uma por uma, e não há como descartar a que não tem conserto.
+- O painel só roda em desenvolvimento: falta o servidor web que faça o repasse em produção.
 
 ## Como rodar
 
@@ -65,6 +74,15 @@ docker compose up -d       # RabbitMQ e PostgreSQL
 ./mvnw spring-boot:run      # no Windows: .\mvnw.cmd spring-boot:run
 ```
 
+O painel precisa do **Node 24**. Em outro terminal, com a API e a carteira ligadas:
+
+```bash
+cd painel
+npm ci                      # baixa as dependências, nas versões exatas do package-lock.json
+npm start
+```
+
+- Painel: http://localhost:4300, com uma conta `ADMIN` da carteira
 - API das falhas: http://localhost:8081/falhas, com a [carteira](https://github.com/gabrielmartins7/projeto-4-carteira-digital) ligada na 8080
 - Saúde do serviço: http://localhost:8081/actuator/health
 - Painel do RabbitMQ: http://localhost:15672 (usuário e senha `notificacoes`, só nesta máquina)
@@ -72,5 +90,6 @@ docker compose up -d       # RabbitMQ e PostgreSQL
 ## Testes
 
 ```bash
-./mvnw verify               # sobe um RabbitMQ e um PostgreSQL descartáveis com Testcontainers
+cd api && ./mvnw verify               # sobe um RabbitMQ e um PostgreSQL descartáveis com Testcontainers
+cd painel && npm test -- --watch=false # telas, sessão e acessibilidade, com o servidor simulado
 ```
