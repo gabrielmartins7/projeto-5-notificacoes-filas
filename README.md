@@ -2,15 +2,15 @@
 
 Serviço que avisa quem recebeu uma transferência da [carteira digital](https://github.com/gabrielmartins7/projeto-4-carteira-digital), sem perder avisos quando algo cai. Projeto de estudo, em construção, com dados fictícios.
 
-**Stack:** Java 25, Spring Boot 4, RabbitMQ 4, PostgreSQL 18, Testcontainers e Angular 22. Depois entra o Kafka.
+**Stack:** Java 25, Spring Boot 4, RabbitMQ 4, Kafka 4, PostgreSQL 18, Testcontainers e Angular 22.
 
 ## O que o serviço precisa garantir
 
-1. Desligar o RabbitMQ durante uma transferência não perde o aviso.
+1. Desligar o RabbitMQ ou o Kafka durante uma transferência não perde o aviso.
 2. A mesma mensagem entregue duas vezes não gera dois avisos.
 3. Uma mensagem com defeito não trava as outras, e dá para reprocessá-la depois.
 
-A primeira já vale: a carteira guarda o evento no banco dela e só o marca como enviado quando o RabbitMQ confirma. A segunda também: este serviço lembra, no banco dele, os eventos que já avisou. A terceira também: a falha fica guardada, e o administrador a reprocessa pelo painel.
+A primeira já vale: a carteira guarda o evento no banco dela e só o marca como enviado quando o RabbitMQ ou o Kafka confirma. A segunda também: este serviço lembra, no banco dele, os eventos que já avisou. A terceira também: a falha fica guardada, e o administrador a reprocessa pelo painel.
 
 ## Como funciona
 
@@ -40,6 +40,27 @@ Quem tem o papel `ADMIN` na carteira consulta e reprocessa. O login é o de lá:
 
 Sem token, `401`; sem o papel, `403`. Reprocessar algo já avisado não avisa de novo. O que continua com defeito volta como outra falha.
 
+### O mesmo fluxo pelo Kafka
+
+O serviço ouve os dois brokers ao mesmo tempo. Quem escolhe por onde o evento sai é a carteira, com `CARTEIRA_OUTBOX_BROKER=kafka`. A regra "um evento, um aviso" é a mesma, então dá para trocar com os serviços no ar: um evento que venha pelos dois lados gera um aviso só.
+
+| | RabbitMQ | Kafka |
+|---|---|---|
+| Depois de lida, a mensagem | é apagada | continua lá por 7 dias, e pode ser relida |
+| Quem falhou espera | numa fila com prazo | num tópico `...-retry-30000`, `-300000` ou `-1800000` |
+| Sem conserto, vai para | a fila `....erros` | o tópico `...-dlt` |
+| Quantas ao mesmo tempo | quantos consumidores houver (aqui, 4) | até uma por partição (aqui, 3) |
+| Ordem | não garantida | mantida para o mesmo recebedor, menos para quem falhou e tenta de novo |
+
+As falhas dos dois vão para a mesma tabela. O reprocessar sempre usa a fila do RabbitMQ: devolver ao tópico entregaria o evento de novo a todos os outros sistemas que o leem.
+
+Para reler o tópico inteiro, desligue o serviço e volte a posição do grupo:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --group notificacoes --topic carteira.transferencia.feita --reset-offsets --to-earliest --execute
+```
+
 ### O painel
 
 A pasta `painel/` tem a tela dessas falhas: entrar, listar, ver a mensagem e reprocessar.
@@ -60,6 +81,8 @@ Limites conhecidos:
 
 - Se o serviço cair depois de avisar e antes de anotar no banco, o aviso sai de novo. O serviço externo não aceita uma chave de idempotência, então dá para diminuir esse intervalo, não eliminá-lo.
 - Uma mensagem que derrube o serviço 20 vezes seguidas é apagada pelo RabbitMQ.
+- No Kafka, parado por mais de 7 dias, o serviço perde o que venceu. Na fila, a mensagem espera sem prazo.
+- Os tópicos são criados quando o serviço liga. Se o Kafka estava fora nessa hora, é preciso reiniciar o serviço.
 - As tabelas `aviso` e `falha` só crescem: ainda não há limpeza dos registros antigos.
 - As falhas são reprocessadas uma por uma, e não há como descartar a que não tem conserto.
 - O painel só roda em desenvolvimento: falta o servidor web que faça o repasse em produção.
@@ -70,7 +93,7 @@ Precisa do **JDK 25** no `JAVA_HOME` e do **Docker** ligado.
 
 ```bash
 cd api
-docker compose up -d       # RabbitMQ e PostgreSQL
+docker compose up -d       # RabbitMQ, Kafka e PostgreSQL
 ./mvnw spring-boot:run      # no Windows: .\mvnw.cmd spring-boot:run
 ```
 
@@ -90,6 +113,6 @@ npm start
 ## Testes
 
 ```bash
-cd api && ./mvnw verify               # sobe um RabbitMQ e um PostgreSQL descartáveis com Testcontainers
+cd api && ./mvnw verify               # sobe RabbitMQ, Kafka e PostgreSQL descartáveis com Testcontainers
 cd painel && npm test -- --watch=false # telas, sessão e acessibilidade, com o servidor simulado
 ```

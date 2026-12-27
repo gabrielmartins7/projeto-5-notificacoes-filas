@@ -23,6 +23,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-rabbitmq</artifactId>
 		</dependency>
+		<!-- O @KafkaListener e o KafkaTemplate. O serviço ouve os dois brokers ao mesmo tempo. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-kafka</artifactId>
+		</dependency>
 		<!-- /actuator/health: mostra se o serviço está de pé e se fala com o RabbitMQ. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -100,6 +105,11 @@
 		<dependency>
 			<groupId>org.testcontainers</groupId>
 			<artifactId>testcontainers-rabbitmq</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-kafka</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>

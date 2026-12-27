@@ -1,6 +1,7 @@
 package io.github.gabrielmartins7.notificacoes.transferencia;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
 
 import io.github.gabrielmartins7.notificacoes.aviso.AvisoEmAndamentoException;
@@ -43,6 +44,22 @@ public class FalhaNoAvisoHandler implements MessageRecoverer {
 	/** O número da falha, só no que vai para a fila de erros. Se a cópia for repetida, o banco percebe por ele. */
 	public static final String FALHA_ID = "notificacoes-falha-id";
 
+	/**
+	 * As falhas que o tempo cura. As outras não: um defeito nosso (um NullPointerException) não se cura esperando.
+	 * <pre>
+	 * RestClientException                  o serviço externo falhou
+	 * AvisoEmAndamentoException            outra cópia desta mensagem está sendo tratada agora
+	 * DataAccessResourceFailureException   sem conexão com o banco
+	 * TransientDataAccessException         o banco demorou demais ou desfez por disputa
+	 * </pre>
+	 * Um SQL escrito errado é outra exceção (BadSqlGrammarException), e vai direto para a fila de erros.
+	 *
+	 * <p>O Kafka usa esta mesma lista, no KafkaConfig.
+	 */
+	public static final List<Class<? extends Throwable>> PASSAGEIRAS = List.of(RestClientException.class,
+			AvisoEmAndamentoException.class, DataAccessResourceFailureException.class,
+			TransientDataAccessException.class);
+
 	private final FilaClient filaClient;
 
 	private final FilaProperties filaProperties;
@@ -62,9 +79,8 @@ public class FalhaNoAvisoHandler implements MessageRecoverer {
 			// O FalhaListener foi interrompido, porque o serviço está desligando. Ela já está no lugar certo: só devolver.
 			throw new ImmediateRequeueAmqpException("a falha ainda não foi gravada no banco", erro);
 		}
-		Throwable falhaPassageira = falhaPassageira(erro);
-		boolean passageira = falhaPassageira != null;
-		Throwable causa = passageira ? falhaPassageira : causaRaiz(erro);
+		boolean passageira = falhaPassageira(erro) != null;
+		String motivo = motivo(erro);
 		int rodada = rodada(original);
 		boolean esperar = passageira && rodada < filaProperties.esperas().size();
 		String destino = esperar ? FilaConfig.filaDeEspera(filaProperties.esperas().get(rodada)) : FilaConfig.ERROS;
@@ -72,7 +88,7 @@ public class FalhaNoAvisoHandler implements MessageRecoverer {
 		Message copia = MessageBuilder.fromClonedMessage(original)
 			.setDeliveryMode(MessageDeliveryMode.PERSISTENT)
 			.setHeader(RODADA, rodada + 1)
-			.setHeader(MOTIVO, resumo(causa))
+			.setHeader(MOTIVO, motivo)
 			.setHeader(FALHOU_EM, clock.instant().toString())
 			.build();
 		if (!esperar) {
@@ -80,19 +96,11 @@ public class FalhaNoAvisoHandler implements MessageRecoverer {
 		}
 		guardar(copia, destino);
 		LOG.warn("Mensagem {} foi para {}. Motivo: {}", original.getMessageProperties().getMessageId(), destino,
-				resumo(causa));
+				motivo);
 	}
 
 	/**
-	 * Procura, dentro do erro, uma falha que o tempo cura. Devolve {@code null} se não achar: um defeito nosso (um
-	 * NullPointerException) não se cura esperando.
-	 * <pre>
-	 * RestClientException                  o serviço externo falhou
-	 * AvisoEmAndamentoException            outra cópia desta mensagem está sendo tratada agora
-	 * DataAccessResourceFailureException   sem conexão com o banco
-	 * TransientDataAccessException         o banco demorou demais ou desfez por disputa
-	 * </pre>
-	 * Um SQL escrito errado é outra exceção (BadSqlGrammarException), e vai direto para a fila de erros.
+	 * Procura, dentro do erro, uma das {@link #PASSAGEIRAS}. Devolve {@code null} se não achar.
 	 *
 	 * <p>Ela também é o melhor motivo para guardar. Exemplo com o serviço externo desligado:
 	 * <pre>
@@ -102,12 +110,16 @@ public class FalhaNoAvisoHandler implements MessageRecoverer {
 	 */
 	private static Throwable falhaPassageira(Throwable erro) {
 		for (Throwable e = erro; e != null; e = e.getCause()) {
-			if (e instanceof RestClientException || e instanceof AvisoEmAndamentoException
-					|| e instanceof DataAccessResourceFailureException || e instanceof TransientDataAccessException) {
+			if (estaNaLista(e)) {
 				return e;
 			}
 		}
 		return null;
+	}
+
+	/** {@code isInstance}: o erro é daquela classe, ou de uma filha dela. */
+	private static boolean estaNaLista(Throwable erro) {
+		return PASSAGEIRAS.stream().anyMatch(classe -> classe.isInstance(erro));
 	}
 
 	/**
@@ -141,7 +153,9 @@ public class FalhaNoAvisoHandler implements MessageRecoverer {
 	}
 
 	/** Curto: vai em cada mensagem e aparece no painel. */
-	private static String resumo(Throwable causa) {
+	public static String motivo(Throwable erro) {
+		Throwable passageira = falhaPassageira(erro);
+		Throwable causa = passageira == null ? causaRaiz(erro) : passageira;
 		String texto = causa.getClass().getSimpleName() + ": " + causa.getMessage();
 		return texto.substring(0, Math.min(200, texto.length()));
 	}

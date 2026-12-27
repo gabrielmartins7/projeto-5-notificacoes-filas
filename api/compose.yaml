@@ -1,5 +1,5 @@
 # O que o serviço de notificações precisa no desenvolvimento.
-# O Spring Boot lê este arquivo ao subir, liga o RabbitMQ e o PostgreSQL, e os para quando você desliga com Ctrl+C.
+# O Spring Boot lê este arquivo ao subir, liga os três serviços, e os para quando você desliga com Ctrl+C.
 # Se você os ligar antes, com "docker compose up -d", o Spring usa o que já está ligado e NÃO para nada no final.
 # ATENÇÃO: com UM deles já ligado, o Spring não liga o outro. Na dúvida, rode "docker compose up -d" antes.
 
@@ -32,6 +32,44 @@ services:
       timeout: 10s
       retries: 20
 
+  # O outro broker. Um servidor só, que faz os dois papéis: guardar as mensagens (broker) e coordenar (controller).
+  # Em produção seriam pelo menos três, para haver cópias.
+  # Não há painel web, como no RabbitMQ. Os comandos ficam dentro do container, em /opt/kafka/bin.
+  kafka:
+    image: apache/kafka:4.4.0
+    environment:
+      # Ao definir uma destas variáveis, a imagem ignora toda a configuração de fábrica. Por isso a lista é completa.
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      # O endereço que o Kafka ENSINA a quem conecta: "para falar comigo, use este". Errar aqui é o problema mais comum:
+      # a primeira conexão funciona, e a seguinte vai para um endereço que não existe.
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      # O padrão destes tópicos internos é ter 3 cópias, impossível com um servidor só.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      # Com um grupo novo, espera 3 s para ver se chega mais alguém. Aqui não chega.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # O padrão cria sozinho qualquer tópico citado, até o de nome errado: o erro de digitação viraria um tópico vazio.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m # o padrão é 1 GB de memória
+    ports:
+      - "127.0.0.1:9092:9092"
+    volumes:
+      - dados-kafka:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   # O banco DESTE serviço. A carteira tem o dela, na 5433, e nenhum lê o do outro: se lesse, mudar uma tabela lá
   # quebraria o serviço aqui.
   postgres:
@@ -54,4 +92,5 @@ services:
 
 volumes:
   dados-rabbitmq:
+  dados-kafka:
   dados-postgres:

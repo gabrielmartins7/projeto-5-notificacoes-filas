@@ -8,9 +8,6 @@ import java.util.UUID;
 
 import io.github.gabrielmartins7.notificacoes.transferencia.FalhaNoAvisoHandler;
 import io.github.gabrielmartins7.notificacoes.transferencia.FilaConfig;
-import io.github.gabrielmartins7.notificacoes.transferencia.FilaProperties;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
@@ -21,48 +18,23 @@ import org.springframework.stereotype.Component;
 @Component
 class FalhaListener {
 
-	private static final Logger LOG = LoggerFactory.getLogger(FalhaListener.class);
-
-	private final FalhaRepository falhaRepository;
-
-	private final FilaProperties filaProperties;
+	private final GuardarFalhaService guardarFalhaService;
 
 	private final Clock clock;
 
-	FalhaListener(FalhaRepository falhaRepository, FilaProperties filaProperties, Clock clock) {
-		this.falhaRepository = falhaRepository;
-		this.filaProperties = filaProperties;
+	FalhaListener(GuardarFalhaService guardarFalhaService, Clock clock) {
+		this.guardarFalhaService = guardarFalhaService;
 		this.clock = clock;
 	}
 
 	/**
-	 * Insiste até conseguir gravar. O banco fora pode ser justamente o motivo da falha, e daqui a mensagem não tem mais
-	 * para onde ir: sem ack, ela continua guardada na fila de erros.
-	 *
-	 * <p>Recebe a {@link Message} inteira, e não um objeto: o conteúdo pode estar quebrado, e nem
+	 * Recebe a {@link Message} inteira, e não um objeto: o conteúdo pode estar quebrado, e nem
 	 * tentamos lê-lo. Veja o {@code semConversao}, na FalhaConfig.
 	 */
 	@RabbitListener(queues = FilaConfig.ERROS, concurrency = "1", messageConverter = "semConversao",
 			autoStartup = "${notificacoes.falha.ligado}")
 	void aoReceber(Message mensagem) throws InterruptedException {
-		FalhaDomain falha = ler(mensagem);
-		for (int tentativa = 1; !guardou(falha, tentativa); tentativa++) {
-			Thread.sleep(filaProperties.pausa()); // desligando, isto lança, e a mensagem volta para a fila
-		}
-		LOG.warn("Falha guardada para alguém olhar. Motivo: {}", falha.motivo());
-	}
-
-	private boolean guardou(FalhaDomain falha, int tentativa) {
-		try {
-			falhaRepository.guardar(falha);
-			return true;
-		}
-		catch (RuntimeException erro) {
-			if (tentativa == 1) {
-				LOG.error("Não consegui gravar a falha no banco. Vou insistir a cada {}", filaProperties.pausa(), erro);
-			}
-			return false;
-		}
+		guardarFalhaService.guardar(ler(mensagem)); // desligando, isto lança, e a mensagem volta para a fila
 	}
 
 	private FalhaDomain ler(Message mensagem) {
