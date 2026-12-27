@@ -2,6 +2,7 @@ package io.github.gabrielmartins7.notificacoes.aviso;
 
 import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -39,11 +40,21 @@ public class AvisoClient {
 	 * os consumidores esvaziariam a fila em segundos, jogando fora aviso por aviso. Com uma fila, o certo é ir
 	 * devagar: enquanto os consumidores insistem, as outras mensagens esperam guardadas.
 	 */
-	@Retryable(maxRetries = 3, delayString = "${notificacoes.aviso.espera}", multiplier = 2, jitterString = "${notificacoes.aviso.sorteio}")
+	@Retryable(excludes = AvisoRecusadoException.class, maxRetries = 3, multiplier = 2,
+			delayString = "${notificacoes.aviso.espera}", jitterString = "${notificacoes.aviso.sorteio}")
 	public void avisar() {
 		// Sem corpo: o serviço é público, e não mandamos a ele valor nem usuário, nem mesmo fictícios.
 		// O retrieve() lança RestClientException em 4xx, 5xx, tempo esgotado e conexão recusada.
-		avisoRestClient.post().uri(avisoProperties.url()).retrieve().toBodilessEntity();
+		try {
+			avisoRestClient.post().uri(avisoProperties.url()).retrieve().toBodilessEntity();
+		}
+		catch (HttpClientErrorException recusa) { // 4xx = "o erro é seu". Exemplos: 400, 401, 404
+			// Dois 4xx são passageiros: 408 (demorou) e 429 (pedidos demais, o mesmo da esteira).
+			if (recusa.getStatusCode().value() == 408 || recusa.getStatusCode().value() == 429) {
+				throw recusa;
+			}
+			throw new AvisoRecusadoException("o serviço de avisos recusou: " + recusa.getStatusCode());
+		}
 	}
 
 }

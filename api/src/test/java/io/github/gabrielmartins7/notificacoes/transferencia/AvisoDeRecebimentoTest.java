@@ -73,20 +73,6 @@ class AvisoDeRecebimentoTest {
 		assertThat(avisadorFalso.chamadas).hasValue(3);
 	}
 
-	/** Cenário: nunca funciona. Esperado: desiste na quarta, sem repetir para sempre, e a próxima passa. */
-	@Test
-	void falhaDefinitivaNaoTravaAFila(CapturedOutput log) {
-		avisadorFalso.responder(chamada -> 504);
-		publicar(3);
-		esperarNoLog(log, "Aviso da transferência 3 descartado");
-		assertThat(avisadorFalso.chamadas).hasValue(4);
-
-		avisadorFalso.voltarAoNormal();
-		publicar(4);
-		esperarNoLog(log, "Aviso da transferência 4 enviado");
-		assertThat(avisadorFalso.chamadas).as("a 3 não voltou para a fila").hasValue(1);
-	}
-
 	/** Cenário: o serviço externo está lento, e há 8 mensagens. Esperado: 4 tratadas ao mesmo tempo, nunca mais. */
 	@Test
 	void trataQuatroAoMesmoTempo() throws Exception {

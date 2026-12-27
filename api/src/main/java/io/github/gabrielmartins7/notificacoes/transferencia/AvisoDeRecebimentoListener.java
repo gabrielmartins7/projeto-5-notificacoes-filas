@@ -6,7 +6,6 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClientException;
 
 /**
  * Pega da fila cada transferência feita e avisa quem recebeu.
@@ -35,21 +34,15 @@ class AvisoDeRecebimentoListener {
 	 * Por isso a queda não perde nada. O preço: se ele cair depois de avisar e antes do ack, a mensagem vem de novo,
 	 * e a pessoa é avisada duas vezes. É a entrega "pelo menos uma vez", e a etapa 6 cuida disso.
 	 *
-	 * <p><b>Limite conhecido:</b> depois de 4 tentativas, o aviso é descartado. Deixar a exceção subir não resolve:
-	 * o RabbitMQ devolveria a mensagem na mesma hora, sem pausa, para sempre. A saída é a fila de erros, na etapa 5.
+	 * <p><b>Sem try/catch, de propósito:</b> se o aviso falhar, a exceção sobe, e o {@link FalhaNoAvisoHandler} decide
+	 * entre esperar e a fila de erros. Engolir a exceção aqui daria o ack e perderia o aviso.
 	 */
 	@RabbitListener(queues = FilaConfig.FILA)
 	public void aoReceber(TransferenciaFeitaEvent evento) {
 		LOG.info("Transferência {} recebida da fila: R$ {} para o usuário {}", evento.transferenciaId(),
 				evento.valor(), evento.recebedorId());
-		try {
-			avisoClient.avisar();
-			LOG.info("Aviso da transferência {} enviado", evento.transferenciaId());
-		}
-		catch (RestClientException erro) {
-			LOG.warn("Aviso da transferência {} descartado depois de 4 tentativas: {}", evento.transferenciaId(),
-					erro.getMessage());
-		}
+		avisoClient.avisar();
+		LOG.info("Aviso da transferência {} enviado", evento.transferenciaId());
 	}
 
 }

@@ -2,6 +2,7 @@ package io.github.gabrielmartins7.notificacoes.transferencia;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -26,4 +27,12 @@ import java.util.UUID;
  */
 public record TransferenciaFeitaEvent(UUID eventoId, Long transferenciaId, Long recebedorId, BigDecimal valor,
 		Instant ocorridaEm) {
+
+	/** Um JSON válido, mas sem o essencial, também é mensagem com defeito: {@code {"oi": 1}} não pode virar aviso. */
+	public TransferenciaFeitaEvent {
+		Objects.requireNonNull(eventoId, "eventoId é obrigatório");
+		Objects.requireNonNull(transferenciaId, "transferenciaId é obrigatório");
+		Objects.requireNonNull(recebedorId, "recebedorId é obrigatório");
+	}
+
 }
