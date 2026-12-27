@@ -90,6 +90,24 @@ class IdempotenciaTest {
 	}
 
 	/**
+	 * Cenário: a cópia chega um dia depois do aviso, como numa releitura do tópico. A reserva venceu faz tempo.
+	 * Esperado: quem impede a repetição agora é o {@code enviado_em}. Os outros testes não veem isto, porque neles a cópia
+	 * chega com a reserva ainda valendo.
+	 */
+	@Test
+	void copiaQueChegaDiasDepoisNaoAvisaDeNovo(CapturedOutput log) {
+		UUID eventoId = UUID.randomUUID();
+		jdbcClient.sql("INSERT INTO aviso VALUES (?, 4, now() - INTERVAL '1 day', now() - INTERVAL '1 day')")
+			.param(eventoId)
+			.update();
+
+		publicar(evento(eventoId, 4));
+
+		await().atMost(LIMITE).untilAsserted(() -> assertThat(log).contains("Transferência 4 já tinha sido avisada"));
+		assertThat(avisadorFalso.chamadas).hasValue(0);
+	}
+
+	/**
 	 * Cenário: o banco trava por alguns segundos. Esperado: ninguém é avisado às cegas, a mensagem espera, e o aviso sai
 	 * quando o banco volta. Avisar sem poder anotar seria voltar a repetir.
 	 *
