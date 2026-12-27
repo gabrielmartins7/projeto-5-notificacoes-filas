@@ -12,3 +12,6 @@ target/
 # Senhas e variáveis locais nunca entram no repositório.
 .env
 .env.*
+
+# Os logs da prova final.
+prova/saida/

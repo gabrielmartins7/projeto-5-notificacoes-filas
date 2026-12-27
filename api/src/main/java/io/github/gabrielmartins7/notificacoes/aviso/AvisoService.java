@@ -1,5 +1,6 @@
 package io.github.gabrielmartins7.notificacoes.aviso;
 
+import java.time.Duration;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -16,6 +17,9 @@ import org.springframework.stereotype.Service;
 public class AvisoService {
 
 	private static final Logger LOG = LoggerFactory.getLogger(AvisoService.class);
+
+	/** Quantas linhas cada DELETE apaga. Um só para milhões passaria dos 5 s que damos ao banco. */
+	private static final int LOTE_DA_LIMPEZA = 10_000;
 
 	private final AvisoRepository avisoRepository;
 
@@ -59,6 +63,18 @@ public class AvisoService {
 		}
 		avisoRepository.marcarEnviado(eventoId);
 		return true;
+	}
+
+	/** Esquece os avisos antigos, um lote por vez, até não sobrar nenhum. Devolve quantos apagou. */
+	public int apagarAntigos(Duration guardarPor) {
+		int total = 0;
+		int noLote;
+		do {
+			noLote = avisoRepository.apagarAntigos(guardarPor, LOTE_DA_LIMPEZA);
+			total += noLote;
+		}
+		while (noLote == LOTE_DA_LIMPEZA);
+		return total;
 	}
 
 	/** Se nem isto funcionar, não faz mal: a reserva vence sozinha. O erro que importa é o do aviso, e não este. */

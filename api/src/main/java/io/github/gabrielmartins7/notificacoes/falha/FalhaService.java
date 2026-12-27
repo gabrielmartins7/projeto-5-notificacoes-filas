@@ -1,5 +1,7 @@
 package io.github.gabrielmartins7.notificacoes.falha;
 
+import java.time.Duration;
+
 import io.github.gabrielmartins7.notificacoes.transferencia.FilaClient;
 import io.github.gabrielmartins7.notificacoes.transferencia.FilaConfig;
 import org.slf4j.Logger;
@@ -12,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Consultar as falhas e devolvê-las à fila. */
 @Service
-class FalhaService {
+public class FalhaService {
 
 	private static final Logger LOG = LoggerFactory.getLogger(FalhaService.class);
 
@@ -57,6 +59,11 @@ class FalhaService {
 		}
 		falhaRepository.marcarReprocessada(id, usuarioId);
 		LOG.info("Falha {} devolvida à fila", id);
+	}
+
+	/** Apaga o histórico antigo. A falha pendente fica: ela ainda é um aviso que alguém não recebeu. */
+	public int apagarReprocessadas(Duration guardarPor) {
+		return falhaRepository.apagarReprocessadas(guardarPor);
 	}
 
 	/** O mesmo conteúdo e o mesmo rastreio. Os carimbos de rodada e motivo ficam de fora: é um recomeço. */

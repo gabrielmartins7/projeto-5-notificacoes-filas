@@ -52,6 +52,8 @@ O serviço ouve os dois brokers ao mesmo tempo. Quem escolhe por onde o evento s
 | Quantas ao mesmo tempo | quantos consumidores houver (aqui, 4) | até uma por partição (aqui, 3) |
 | Ordem | não garantida | mantida para o mesmo recebedor, menos para quem falhou e tenta de novo |
 
+Quando usar cada um, com as medidas deste projeto: [RabbitMQ ou Kafka?](docs/rabbitmq-ou-kafka.md)
+
 As falhas dos dois vão para a mesma tabela. O reprocessar sempre usa a fila do RabbitMQ: devolver ao tópico entregaria o evento de novo a todos os outros sistemas que o leem.
 
 Para reler o tópico inteiro, desligue o serviço e volte a posição do grupo:
@@ -77,13 +79,18 @@ Quem define o formato é a carteira, com um [exemplo oficial](https://github.com
 
 Cada linha do log traz, entre colchetes, o número do pedido HTTP que começou tudo, na carteira. Ele vem no `correlation_id` da mensagem e acompanha as esperas e a fila de erros. O log não tem valor nem dados de pessoas, só o id da transferência.
 
+### O alerta e a limpeza
+
+- **Fila crescendo:** a cada 30 s, o serviço conta as mensagens que esperam em cada broker, incluindo as que falharam e aguardam nova tentativa. Acima de 100 por duas medidas seguidas, escreve `ALERTA` no log, uma vez, e avisa quando normaliza.
+- **Limpeza:** todo dia às 3h30, apaga os avisos com mais de 30 dias e as falhas reprocessadas há mais de 90. Falha pendente nunca é apagada. Os 30 dias têm que passar dos 7 do Kafka: senão, reler o tópico avisaria as pessoas de novo, e o serviço se recusa a ligar.
+
 Limites conhecidos:
 
 - Se o serviço cair depois de avisar e antes de anotar no banco, o aviso sai de novo. O serviço externo não aceita uma chave de idempotência, então dá para diminuir esse intervalo, não eliminá-lo.
 - Uma mensagem que derrube o serviço 20 vezes seguidas é apagada pelo RabbitMQ.
 - No Kafka, parado por mais de 7 dias, o serviço perde o que venceu. Na fila, a mensagem espera sem prazo.
 - Os tópicos são criados quando o serviço liga. Se o Kafka estava fora nessa hora, é preciso reiniciar o serviço.
-- As tabelas `aviso` e `falha` só crescem: ainda não há limpeza dos registros antigos.
+- O alerta é uma linha de log. Falta quem avise uma pessoa.
 - As falhas são reprocessadas uma por uma, e não há como descartar a que não tem conserto.
 - O painel só roda em desenvolvimento: falta o servidor web que faça o repasse em produção.
 
@@ -116,3 +123,15 @@ npm start
 cd api && ./mvnw verify               # sobe RabbitMQ, Kafka e PostgreSQL descartáveis com Testcontainers
 cd painel && npm test -- --watch=false # telas, sessão e acessibilidade, com o servidor simulado
 ```
+
+### A prova final
+
+Com gente pagando sem parar, derruba o broker, este serviço, o serviço externo, o banco e a carteira, um de cada vez. No fim, compara os dois bancos: cada transferência tem que ter o seu aviso, e o dinheiro tem que fechar.
+
+```bash
+node prova/prova.mjs quedas rabbitmq   # ou kafka
+```
+
+Precisa do JDK 25, do Node 24, do Docker e da [carteira](https://github.com/gabrielmartins7/projeto-4-carteira-digital) na pasta ao lado. Tudo é descartável e usa portas próprias, com serviços externos falsos. Os logs ficam em `prova/saida/`.
+
+Para saber se a prova reprova quando deve, estragamos a carteira de propósito, marcando os eventos como enviados sem esperar a confirmação: 278 de 1.672 transferências ficaram sem aviso, e ela reprovou.

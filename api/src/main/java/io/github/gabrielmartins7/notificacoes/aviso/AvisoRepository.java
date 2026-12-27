@@ -1,5 +1,6 @@
 package io.github.gabrielmartins7.notificacoes.aviso;
 
+import java.time.Duration;
 import java.util.UUID;
 
 import org.springframework.dao.DataAccessException;
@@ -74,6 +75,23 @@ class AvisoRepository {
 	void liberar(UUID eventoId) {
 		jdbcClient.sql("UPDATE aviso SET reservado_ate = now() WHERE evento_id = :eventoId AND enviado_em IS NULL")
 			.param("eventoId", eventoId)
+			.update();
+	}
+
+	/**
+	 * Apaga até {@code quantos} avisos antigos.
+	 *
+	 * <p>A idade é conferida duas vezes de propósito. Entre a lista e o DELETE, a mensagem pode chegar de novo e reservar
+	 * a linha: a segunda conferência vê a reserva nova e a deixa em paz.
+	 */
+	int apagarAntigos(Duration guardarPor, int quantos) {
+		return jdbcClient.sql("""
+				DELETE FROM aviso
+				WHERE reservado_ate < now() - :segundos * INTERVAL '1 second'
+				  AND evento_id IN (SELECT evento_id FROM aviso
+				                    WHERE reservado_ate < now() - :segundos * INTERVAL '1 second' LIMIT :quantos)""")
+			.param("segundos", guardarPor.toSeconds())
+			.param("quantos", quantos)
 			.update();
 	}
 

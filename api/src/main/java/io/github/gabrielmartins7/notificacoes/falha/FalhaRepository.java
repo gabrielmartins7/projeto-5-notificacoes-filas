@@ -1,5 +1,6 @@
 package io.github.gabrielmartins7.notificacoes.falha;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 
@@ -53,6 +54,13 @@ class FalhaRepository {
 		jdbcClient.sql("UPDATE falha SET reprocessada_em = now(), reprocessada_por = :usuarioId WHERE id = :id")
 			.param("id", id)
 			.param("usuarioId", usuarioId)
+			.update();
+	}
+
+	/** Com {@code reprocessada_em} nula, a comparação dá nulo, e a linha fica: a pendente nunca é apagada. */
+	int apagarReprocessadas(Duration guardarPor) {
+		return jdbcClient.sql("DELETE FROM falha WHERE reprocessada_em < now() - :segundos * INTERVAL '1 second'")
+			.param("segundos", guardarPor.toSeconds())
 			.update();
 	}
 

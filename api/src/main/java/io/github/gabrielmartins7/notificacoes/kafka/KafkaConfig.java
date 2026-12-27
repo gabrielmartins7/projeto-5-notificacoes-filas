@@ -60,6 +60,9 @@ public class KafkaConfig {
 	/** O mesmo nome está no {@code logging.pattern.correlation} do application.properties. */
 	private static final String CHAVE_DO_LOG = "rastreioId";
 
+	/** Por quanto tempo a mensagem fica no tópico, lida ou não. A limpeza dos avisos depende deste número. */
+	public static final Duration GUARDAR_POR = Duration.ofDays(7);
+
 	/** Quantas podem ser lidas ao mesmo tempo por um grupo. Aumentar depois muda a partição de cada chave. */
 	private static final int PARTICOES = 3;
 
@@ -74,7 +77,7 @@ public class KafkaConfig {
 		return TopicBuilder.name(TOPICO)
 			.partitions(PARTICOES)
 			.replicas(1) // uma cópia só, porque há um servidor só. Em produção, 3
-			.config(TopicConfig.RETENTION_MS_CONFIG, Long.toString(Duration.ofDays(7).toMillis()))
+			.config(TopicConfig.RETENTION_MS_CONFIG, Long.toString(GUARDAR_POR.toMillis()))
 			.build();
 	}
 
