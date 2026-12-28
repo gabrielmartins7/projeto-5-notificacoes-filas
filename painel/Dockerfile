@@ -11,7 +11,7 @@ RUN npm run build
 
 # ---------------------------------------------------------------- Estágio 2: entrega
 # "unprivileged" = o nginx já como usuário comum. Por isso a porta é 8080: abaixo de 1024, só o administrador.
-FROM nginxinc/nginx-unprivileged:1.30-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 # Ao ligar, a imagem troca ${CARTEIRA_URL} e ${NOTIFICACOES_URL} pelos valores do ambiente.
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist/painel/browser /usr/share/nginx/html
