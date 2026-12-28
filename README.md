@@ -1,6 +1,8 @@
 # Notificações
 
-Serviço que avisa quem recebeu uma transferência da [carteira digital](https://github.com/gabrielmartins7/projeto-4-carteira-digital), sem perder avisos quando algo cai. Projeto de estudo, em construção, com dados fictícios.
+[![CI](https://github.com/gabrielmartins7/projeto-5-notificacoes-filas/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrielmartins7/projeto-5-notificacoes-filas/actions/workflows/ci.yml)
+
+Serviço que avisa quem recebeu uma transferência da [carteira digital](https://github.com/gabrielmartins7/projeto-4-carteira-digital), sem perder avisos quando algo cai. Projeto de estudo, com dados fictícios.
 
 **Stack:** Java 25, Spring Boot 4, RabbitMQ 4, Kafka 4, PostgreSQL 18, Testcontainers e Angular 22.
 
@@ -67,7 +69,7 @@ docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-se
 
 A pasta `painel/` tem a tela dessas falhas: entrar, listar, ver a mensagem e reprocessar.
 
-- O navegador só fala com o endereço do painel, e o servidor de desenvolvimento repassa para a carteira e para esta API. Por isso nenhuma das duas precisa liberar CORS.
+- O navegador só fala com o endereço do painel, e o servidor repassa para a carteira e para esta API: em desenvolvimento, o do Angular; em container, o nginx. Por isso nenhuma das duas precisa liberar CORS.
 - O token fica só na memória da aba, longe do `localStorage`, que qualquer script da página consegue ler. O preço: recarregar a página pede login de novo.
 - Quem protege os dados é a API. O painel só esconde o que não adiantaria mostrar.
 
@@ -92,7 +94,7 @@ Limites conhecidos:
 - Os tópicos são criados quando o serviço liga. Se o Kafka estava fora nessa hora, é preciso reiniciar o serviço.
 - O alerta é uma linha de log. Falta quem avise uma pessoa.
 - As falhas são reprocessadas uma por uma, e não há como descartar a que não tem conserto.
-- O painel só roda em desenvolvimento: falta o servidor web que faça o repasse em produção.
+- Nada aqui usa HTTPS, e as senhas dos containers são fictícias: não publique como está.
 
 ## Como rodar
 
@@ -117,6 +119,13 @@ npm start
 - Saúde do serviço: http://localhost:8081/actuator/health
 - Painel do RabbitMQ: http://localhost:15672 (usuário e senha `notificacoes`, só nesta máquina)
 
+Ou tudo em containers, só com o Docker, e com a carteira ligada na 8080:
+
+```bash
+cd api
+docker compose --profile completo up --build
+```
+
 ## Testes
 
 ```bash
@@ -135,3 +144,7 @@ node prova/prova.mjs quedas rabbitmq   # ou kafka
 Precisa do JDK 25, do Node 24, do Docker e da [carteira](https://github.com/gabrielmartins7/projeto-4-carteira-digital) na pasta ao lado. Tudo é descartável e usa portas próprias, com serviços externos falsos. Os logs ficam em `prova/saida/`.
 
 Para saber se a prova reprova quando deve, estragamos a carteira de propósito, marcando os eventos como enviados sem esperar a confirmação: 278 de 1.672 transferências ficaram sem aviso, e ela reprovou.
+
+### A esteira
+
+Todo PR passa por quatro verificações: `segredos` procura senhas no histórico inteiro, `api` e `painel` rodam os testes, e `imagens` constrói as duas imagens e confere se funcionam juntas. As actions são fixadas pelo SHA, e o Dependabot abre um PR quando sai versão nova. A prova final não roda na esteira: ela precisa do código da carteira.

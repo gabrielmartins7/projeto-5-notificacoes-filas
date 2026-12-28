@@ -1,0 +1,41 @@
+# O servidor web do painel. Faz em produção o papel do proxy.conf.mjs: o navegador só fala com um endereço, e as APIs
+# não precisam liberar CORS.
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+    server_tokens off; # não contar a versão do nginx a quem pergunta
+
+    # ----- Segurança, em toda resposta.
+    # CSP: de onde a página pode carregar coisas. 'self' = só daqui. Um script de outro site é bloqueado, e é o que
+    # protege o token, que fica na memória da página.
+    # style-src 'unsafe-inline': o Angular escreve o CSS dos componentes na própria página.
+    add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always; # não adivinhar o tipo de um arquivo
+    add_header Referrer-Policy "no-referrer" always;    # não contar a outros sites de onde a pessoa veio
+
+    # ----- As APIs. Só o que o painel usa: o resto da carteira (transferir, cadastrar) não passa por aqui.
+    # "=" é o caminho exato.
+    location = /api/carteira/login {
+        proxy_pass ${CARTEIRA_URL}/login;
+    }
+    # Sem barra no fim, vale para /falhas e /falhas/57/reprocessar. O começo /api/notificacoes sai.
+    location /api/notificacoes/falhas {
+        proxy_pass ${NOTIFICACOES_URL}/falhas;
+    }
+    # Outro endereço de API não existe. Sem isto, a regra de baixo devolveria a página, com 200.
+    location /api/ {
+        return 404;
+    }
+
+    # ----- Os arquivos.
+    # O Angular põe um código no nome (main-A1B2C3.js), que muda junto com o conteúdo: pode guardar por um ano.
+    location ~* "-[A-Z0-9]{8}\.(js|css)$" {
+        expires 1y;
+    }
+    # /falhas/57 é um endereço da TELA, e não há arquivo com esse nome: devolve o index.html, e o Angular mostra a tela.
+    # no-cache = perguntar sempre se mudou. Senão, depois de publicar, o navegador usaria a página velha.
+    location / {
+        expires -1;
+        try_files $uri /index.html;
+    }
+}

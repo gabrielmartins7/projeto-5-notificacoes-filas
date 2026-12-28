@@ -1,0 +1,8 @@
+# O node_modules do Windows não serve no Linux: o "npm ci" baixa o certo lá dentro.
+node_modules/
+dist/
+.angular/
+.vscode/
+coverage/
+.env
+.env.*

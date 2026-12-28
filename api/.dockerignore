@@ -1,0 +1,6 @@
+# O que NÃO é enviado ao Docker: deixa o build rápido e não leva arquivo local para a imagem.
+target/
+.mvn/
+src/test/
+.env
+.env.*

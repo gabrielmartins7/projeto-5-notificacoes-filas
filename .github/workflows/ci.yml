@@ -1,0 +1,158 @@
+# Esteira (CI) das notificações. Cada job roda numa máquina Linux nova, apagada no final.
+#
+#   segredos   procura senhas no histórico inteiro
+#   api        testes do serviço ──┐
+#   painel     testes da tela ─────┴──> imagens   constrói as duas imagens e confere se funcionam juntas
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Dois pushes seguidos no mesmo PR: cancela a execução antiga e fica só com a nova.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Menor privilégio: a esteira só precisa LER o código.
+permissions:
+  contents: read
+
+# POR QUE ESSE CÓDIGO COMPRIDO DEPOIS DO @? É o número exato da versão da action. Compare:
+#   actions/checkout@v7                 "v7" é uma etiqueta. O dono, ou quem invadir a conta dele, pode movê-la para
+#                                       outro código, que rodaria aqui sem ninguém perceber. Já aconteceu, em 2025
+#   actions/checkout@3d3c42e...         o SHA vem do conteúdo: mudou uma vírgula, muda o SHA
+# O comentário ao lado é para nós. O Dependabot atualiza os dois juntos.
+
+jobs:
+  segredos:
+    name: segredos
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Baixar o código e todo o histórico
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # senha apagada no commit seguinte continua no histórico, e continua vazada
+          persist-credentials: false
+
+      # --redact: não escrever no log, que é público, a senha que encontrar.
+      # @sha256 = o mesmo cuidado das actions, agora com uma imagem.
+      - name: Procurar segredos
+        run: >
+          docker run --rm -v "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --no-banner
+
+  api:
+    name: api
+    runs-on: ubuntu-latest # já vem com Docker, que o Testcontainers usa
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api # a pasta de todos os "run" deste job
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar o Java 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven # guarda as bibliotecas; só baixa de novo se o pom.xml mudar
+
+      - name: Compilar e testar
+        run: ./mvnw -B verify
+
+      - name: Guardar os relatórios
+        if: failure() # só roda se um passo anterior falhou
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relatorios-testes
+          path: api/target/surefire-reports/
+          retention-days: 7
+
+  painel:
+    name: painel
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: painel
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar o Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24'
+          cache: npm
+          cache-dependency-path: painel/package-lock.json
+
+      # "ci" instala exatamente o que está no package-lock.json. O "npm install" poderia trocar versões.
+      - name: Instalar as dependências
+        run: npm ci
+
+      - name: Testar
+        run: npm test -- --watch=false
+
+      - name: Compilar
+        run: npm run build
+
+  imagens:
+    name: imagens
+    needs: [api, painel] # só gasta tempo aqui se os dois passarem
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: api # onde está o compose.yaml
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Traz as bibliotecas que o job "api" acabou de guardar.
+      - name: Recuperar as bibliotecas do Maven
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # --build-context entrega essa pasta ao Dockerfile, no lugar do estágio "bibliotecas".
+      - name: Construir a imagem da API
+        run: docker build --build-context bibliotecas="$HOME/.m2/repository" -t notificacoes-api .
+
+      - name: Construir a imagem do painel
+        run: docker build -t notificacoes-painel ../painel
+
+      # Construir não basta: uma imagem pode ser criada e morrer ao ligar.
+      # --no-build = use as que acabaram de ser construídas.
+      - name: Subir tudo
+        run: docker compose --profile completo up --no-build -d
+
+      # O "health" só responde 200 com o RabbitMQ e o banco funcionando.
+      - name: Esperar a API
+        run: curl --retry 60 --retry-delay 2 --retry-all-errors -fsS http://localhost:8081/actuator/health
+
+      # A página abre? E o nginx repassa para a API? Sem login, a resposta certa é 401, e ela só pode vir da API.
+      - name: Conferir o painel
+        run: |
+          curl -fsS http://localhost:4300/falhas | grep "<app-root>"
+          status=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4300/api/notificacoes/falhas)
+          echo "sem login: $status"
+          test "$status" = 401
+
+      - name: Mostrar os logs
+        if: failure()
+        run: docker compose --profile completo logs api painel
