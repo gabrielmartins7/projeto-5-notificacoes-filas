@@ -46,7 +46,7 @@ class AvisoRepository {
 				INSERT INTO aviso (evento_id, transferencia_id, reservado_ate)
 				VALUES (:eventoId, :transferenciaId, now() + :segundos * INTERVAL '1 second')
 				ON CONFLICT (evento_id) DO UPDATE SET reservado_ate = EXCLUDED.reservado_ate
-				WHERE aviso.reservado_ate <= now()
+				WHERE aviso.enviado_em IS NULL AND aviso.reservado_ate <= now()
 				""") // EXCLUDED = a linha que o INSERT tentou gravar
 			.param("eventoId", eventoId)
 			.param("transferenciaId", transferenciaId)
