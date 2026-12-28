@@ -1,7 +1,7 @@
 # Receita da imagem do painel. O Node só compila. Quem entrega as páginas é o nginx, um servidor web.
 
 # ---------------------------------------------------------------- Estágio 1: compila
-FROM node:24.24-alpine AS build
+FROM node:26.15-alpine AS build
 WORKDIR /app
 # Só estes dois primeiro: enquanto não mudarem, o Docker reaproveita o "npm ci" e não baixa nada.
 COPY package.json package-lock.json ./
