@@ -42,12 +42,13 @@ public class AvisoService {
 	 * </pre>
 	 * Ninguém sabe que o aviso saiu, e ele sairá de novo. Anotar ANTES de avisar trocaria o defeito: a queda faria a
 	 * pessoa nunca ser avisada. Entre repetir e perder, escolhemos repetir. Só daria para fechar esse intervalo se o
-	 * serviço externo aceitasse o {@code eventoId} e recusasse a repetição ele mesmo.
+	 * serviço externo aceitasse o {@code eventoId} e recusasse a repetição ele mesmo. No celular há um remendo: veja a
+	 * {@code tag} em {@link AvisoCelularClient}.
 	 *
 	 * @return {@code false} se este evento já tinha sido avisado antes
 	 * @throws AvisoEmAndamentoException se outra cópia está sendo tratada agora
 	 */
-	public boolean avisarUmaVez(UUID eventoId, long transferenciaId) {
+	public boolean avisarUmaVez(UUID eventoId, long transferenciaId, long recebedorId) {
 		if (!avisoRepository.reservar(eventoId, transferenciaId)) {
 			if (avisoRepository.jaEnviado(eventoId)) {
 				return false;
@@ -55,7 +56,7 @@ public class AvisoService {
 			throw new AvisoEmAndamentoException(eventoId);
 		}
 		try {
-			avisoClient.avisar();
+			avisoClient.avisar(recebedorId, transferenciaId);
 		}
 		catch (RuntimeException falha) {
 			liberar(eventoId);

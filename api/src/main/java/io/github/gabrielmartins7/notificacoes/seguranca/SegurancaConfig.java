@@ -35,6 +35,8 @@ class SegurancaConfig {
 				.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 				.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
 				.requestMatchers("/falhas/**").hasRole("ADMIN")
+				// Qualquer pessoa com login, mas só sobre o próprio celular: o AparelhoController usa o id do token.
+				.requestMatchers("/aparelhos/**").authenticated()
 				// Um endpoint novo nasce fechado até para o administrador: esquecer não abre nada.
 				.anyRequest().denyAll())
 			.oauth2ResourceServer(servidor -> servidor.jwt(jwt -> jwt.jwtAuthenticationConverter(papelDoToken())))
