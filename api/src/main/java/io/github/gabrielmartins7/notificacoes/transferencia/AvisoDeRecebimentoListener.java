@@ -41,7 +41,7 @@ class AvisoDeRecebimentoListener {
 	public void aoReceber(TransferenciaFeitaEvent evento) {
 		// Só o id. O log é copiado, guardado por meses e lido por muita gente: não é lugar de valor nem de pessoa.
 		LOG.info("Transferência {} recebida da fila", evento.transferenciaId());
-		if (avisoService.avisarUmaVez(evento.eventoId(), evento.transferenciaId())) {
+		if (avisoService.avisarUmaVez(evento.eventoId(), evento.transferenciaId(), evento.recebedorId())) {
 			LOG.info("Aviso da transferência {} enviado", evento.transferenciaId());
 		}
 		else { // termina sem erro: o ack sai, e a cópia é apagada da fila

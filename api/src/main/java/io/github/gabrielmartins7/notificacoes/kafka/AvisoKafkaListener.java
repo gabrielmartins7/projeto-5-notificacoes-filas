@@ -46,7 +46,7 @@ class AvisoKafkaListener {
 		TransferenciaFeitaEvent evento = jsonMapper.readValue(mensagem.value(), TransferenciaFeitaEvent.class);
 		LOG.info("Transferência {} recebida de {} (partição {}, offset {})", evento.transferenciaId(),
 				mensagem.topic(), mensagem.partition(), mensagem.offset());
-		if (avisoService.avisarUmaVez(evento.eventoId(), evento.transferenciaId())) {
+		if (avisoService.avisarUmaVez(evento.eventoId(), evento.transferenciaId(), evento.recebedorId())) {
 			LOG.info("Aviso da transferência {} enviado", evento.transferenciaId());
 		}
 		else {

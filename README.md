@@ -19,7 +19,7 @@ A primeira já vale: a carteira guarda o evento no banco dela e só o marca como
 1. A carteira publica `transferencia.feita` no exchange `carteira.eventos`.
 2. A mensagem espera na fila `notificacoes.transferencia-feita` até ser tratada, mesmo com este serviço desligado.
 3. Quatro consumidores **reservam** o evento no banco, pelo `eventoId`, e só então avisam. Repetido é ignorado; se outra cópia está sendo tratada agora, esta espera.
-4. Para avisar, chamam o [serviço de avisos do desafio do PicPay](https://util.devi.tools/api/v1/notify), que falha de propósito: até 4 tentativas, com espera crescente.
+4. Para avisar, chamam o [serviço de avisos do desafio do PicPay](https://util.devi.tools/api/v1/notify), que falha de propósito: até 4 tentativas, com espera crescente. Ou mandam uma [notificação ao celular](#o-aviso-no-celular).
 5. Falha passageira (serviço ou banco fora, 504): a mensagem espera 30 s, 5 min e 30 min, e a cada volta tenta de novo.
 6. Falha definitiva (JSON quebrado, pedido recusado) ou esperas esgotadas: vai para a fila de erros, com o motivo no header.
 7. Só depois disso a mensagem sai da fila principal. Se o serviço cair no meio, ela volta.
@@ -73,6 +73,27 @@ A pasta `painel/` tem a tela dessas falhas: entrar, listar, ver a mensagem e rep
 - O token fica só na memória da aba, longe do `localStorage`, que qualquer script da página consegue ler. O preço: recarregar a página pede login de novo.
 - Quem protege os dados é a API. O painel só esconde o que não adiantaria mostrar.
 
+### O aviso no celular
+
+Com `NOTIFICACOES_AVISO_CANAL=celular`, o aviso vira uma notificação no [app da carteira](https://github.com/gabrielmartins7/projeto-6-app-flutter), pelo Firebase (FCM). As esperas, a fila de erros e a regra "um evento, um aviso" são as mesmas.
+
+| Chamada | Resposta |
+|---|---|
+| `PUT /aparelhos/{fid}` | `204`: este celular agora é de quem mandou o token; `400`; `401` |
+| `DELETE /aparelhos/{fid}` | `204`: não avisar mais essa pessoa aqui |
+
+- **Um celular é de uma pessoa só**, a última que entrou nele. Quem garante é o banco, com a chave primária no `fid`.
+- **O texto não tem valor nem nome:** a notificação aparece com a tela bloqueada e passa pelos servidores do Google.
+- **Quem não tem celular registrado** conta como avisado: esperar não mudaria isso.
+
+Precisa da chave de uma conta de serviço do Firebase, que é um segredo e fica **fora** do projeto. No PowerShell:
+
+```powershell
+$env:NOTIFICACOES_AVISO_CANAL = "celular"
+$env:GOOGLE_APPLICATION_CREDENTIALS = "$HOME\.chaves\carteira-estudo.json"
+.\mvnw.cmd spring-boot:run
+```
+
 ### O contrato do evento
 
 Quem define o formato é a carteira, com um [exemplo oficial](https://github.com/gabrielmartins7/projeto-4-carteira-digital/blob/main/exemplos/eventos/transferencia-feita-v1.json). Os testes daqui leem uma cópia dele. Campo desconhecido é ignorado, mensagem sem `versao` vale como 1, e versão desconhecida vai para a fila de erros.
@@ -89,6 +110,8 @@ Cada linha do log traz, entre colchetes, o número do pedido HTTP que começou t
 Limites conhecidos:
 
 - Se o serviço cair depois de avisar e antes de anotar no banco, o aviso sai de novo. O serviço externo não aceita uma chave de idempotência, então dá para diminuir esse intervalo, não eliminá-lo.
+- No celular, o aviso repetido substitui o anterior, em vez de aparecer outro. Com o app aberto, a barra de mensagem ainda aparece duas vezes.
+- Quem sai do app sem internet continua recebendo naquele celular, até outra pessoa entrar nele.
 - Uma mensagem que derrube o serviço 20 vezes seguidas é apagada pelo RabbitMQ.
 - No Kafka, parado por mais de 7 dias, o serviço perde o que venceu. Na fila, a mensagem espera sem prazo.
 - Os tópicos são criados quando o serviço liga. Se o Kafka estava fora nessa hora, é preciso reiniciar o serviço.
