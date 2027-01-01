@@ -103,7 +103,9 @@ const servicos = {
   carteira: {
     jar: path.join(CARTEIRA, 'target', 'carteira-0.0.1-SNAPSHOT.jar'), url: URL_CARTEIRA,
     ajustes: ['--server.port=8093', '--spring.datasource.url=jdbc:postgresql://localhost:5465/carteira',
-      `--carteira.outbox.broker=${broker}`, `--carteira.autorizador.url=http://localhost:${PORTA_FALSOS}/`],
+      `--carteira.outbox.broker=${broker}`, `--carteira.autorizador.url=http://localhost:${PORTA_FALSOS}/`,
+      // Todos se cadastram do mesmo endereço, e o limite normal, de 10, barraria a metade.
+      '--carteira.tentativas.cadastros-por-endereco=1000'],
   },
   notificacoes: {
     jar: path.join(API, 'target', 'notificacoes-0.0.1-SNAPSHOT.jar'), url: URL_NOTIFICACOES,
@@ -162,9 +164,19 @@ async function criarPessoa(numero) {
     { tipo: 'COMUM', nome: `Pessoa ${numero}`, documento: cpf(numero), email, senha });
   if (status !== 201) throw new Error(`O cadastro devolveu ${status}`);
   const { dados: login } = await pedir('/login', { email, senha });
+  return { id: dados.id, email, senha, headers: { Authorization: `Bearer ${login.token}` } };
+}
+
+/** Só um ADMIN deposita, e a carteira não promove ninguém: a primeira pessoa é promovida direto no banco da prova. */
+async function depositarParaTodos(pessoas) {
+  const [{ id, email, senha }] = pessoas;
+  await consultar('carteira', `UPDATE usuario SET papel = 'ADMIN' WHERE id = ${Number(id)}`);
+  const { dados: login } = await pedir('/login', { email, senha }); // o papel só vai no token do próximo login
   const headers = { Authorization: `Bearer ${login.token}` };
-  await pedir(`/usuarios/${dados.id}/depositos`, { valor: DEPOSITO }, headers);
-  return { id: dados.id, headers };
+  for (const pessoa of pessoas) {
+    const { status } = await pedir(`/usuarios/${pessoa.id}/depositos`, { valor: DEPOSITO }, headers);
+    if (status !== 200) throw new Error(`O depósito devolveu ${status}`);
+  }
 }
 
 /** Um CPF fictício, com os dois dígitos verificadores certos: a carteira confere. */
@@ -367,6 +379,7 @@ try {
   dizer('ligando os dois serviços');
   await Promise.all([ligar('carteira'), ligar('notificacoes')]);
   const pessoas = await Promise.all(Array.from({ length: PESSOAS }, (_, i) => criarPessoa(i)));
+  await depositarParaTodos(pessoas);
   dizer(`${PESSOAS} pessoas criadas, com R$ ${DEPOSITO} cada`);
   aprovado = modo === 'quedas' ? await provaDasQuedas(pessoas) : await provaDaVazao(pessoas);
   const alertas = readFileSync(path.join(SAIDA, 'notificacoes.log'), 'utf8').split('\n')
